@@ -15,8 +15,9 @@ const navLinks = [
   { name: 'Contact', path: '/contact' },
   { name: 'Scratch Games', path: '/scratch-games' },
   { name: 'Mini Games', path: '/mini-games' },
+  { name: 'Bomb Party', path: '/bomb-party', badge: 'NEW' },
   { name: 'Snake Arena', path: '/snake-arena', badge: 'HOT' },
-  { name: 'Tank Battle', path: '/tank-battle', badge: 'NEW' },
+  { name: 'Tank Battle', path: '/tank-battle' },
 ];
 
 const Navbar = () => {

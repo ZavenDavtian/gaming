@@ -127,8 +127,9 @@ export default function SnakeArena() {
   // Online Multiplayer State
   const [roomCode, setRoomCode] = useState(() => searchParams.get('room')?.toUpperCase() || 'GLOBAL');
   const [socketUrl, setSocketUrl] = useState('ws://localhost:8080');
-  const [socketStatus, setSocketStatus] = useState({ status: 'checking', ping: 0 });
+  const [socketStatus, setSocketStatus] = useState({ status: 'checking', transport: 'none', ping: 0 });
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedLanLink, setCopiedLanLink] = useState(false);
 
   // Player 1 Config
   const [p1Name, setP1Name] = useState(() => localStorage.getItem(STORAGE_KEY_P1_NAME) || 'CyberViper');
@@ -193,6 +194,24 @@ export default function SnakeArena() {
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
 
+  // Auto-pause when tab is unfocused or backgrounded during solo or versus gameplay
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if ((document.hidden || !document.hasFocus()) && isPlaying && !gameOverData) {
+        if (mode === 'solo' || mode === 'versus') {
+          setIsPaused(true);
+        }
+      }
+    };
+
+    window.addEventListener('blur', handleVisibilityChange);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', handleVisibilityChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isPlaying, gameOverData, mode]);
+
   // Handle Game Over
   const handleGameOver = (stats) => {
     setGameOverData(stats);
@@ -238,6 +257,15 @@ export default function SnakeArena() {
     navigator.clipboard?.writeText(url).then(() => {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
+    }).catch(() => {});
+  };
+
+  const copyLanInvite = () => {
+    const port = window.location.port ? `:${window.location.port}` : '';
+    const lanUrl = `http://192.168.1.216${port}/snake-arena?room=${encodeURIComponent(roomCode)}`;
+    navigator.clipboard?.writeText(lanUrl).then(() => {
+      setCopiedLanLink(true);
+      setTimeout(() => setCopiedLanLink(false), 2500);
     }).catch(() => {});
   };
 
@@ -290,6 +318,32 @@ export default function SnakeArena() {
             <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-fuchsia-600/15 blur-[120px] rounded-full pointer-events-none" />
 
             <div className="relative z-10 max-w-5xl mx-auto w-full space-y-8">
+              {/* ── Battle Invitation Banner ── */}
+              {searchParams.get('room') && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="p-4 rounded-2xl bg-gradient-to-r from-emerald-900/60 to-teal-900/60 border border-emerald-400/50 shadow-[0_0_30px_rgba(16,185,129,0.25)] flex flex-col sm:flex-row items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-3 h-3 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_10px_#10b981] shrink-0" />
+                    <div>
+                      <p className="text-emerald-300 font-black text-sm">🐍 Battle Invitation Detected!</p>
+                      <p className="text-slate-300 text-xs mt-0.5">
+                        Room: <span className="font-mono font-bold text-white">{roomCode}</span> — Pick your snake, then join!
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleStartGame}
+                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-sm shadow-[0_0_20px_rgba(16,185,129,0.4)] transition-all shrink-0"
+                  >
+                    <FiArrowRight />
+                    Join Arena Now
+                  </button>
+                </motion.div>
+              )}
               {/* Game Mode Selector */}
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
@@ -391,12 +445,23 @@ export default function SnakeArena() {
                         <button
                           type="button"
                           onClick={copyRoomInvite}
-                          title="Copy Direct Room Link"
+                          title="Copy invite link (use this if on same device/tab)"
                           className="flex items-center gap-1.5 px-3.5 py-2.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold transition-all"
                         >
                           {copiedLink ? <FiCheck size={14} /> : <FiCopy size={14} />}
                           <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
                         </button>
+                        {(window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+                          <button
+                            type="button"
+                            onClick={copyLanInvite}
+                            title="Copy Wi-Fi link so friends on the same network can join"
+                            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold transition-all"
+                          >
+                            {copiedLanLink ? <FiCheck size={14} /> : <FiWifi size={14} />}
+                            <span>{copiedLanLink ? 'Copied!' : 'Wi-Fi Link'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 

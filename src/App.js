@@ -15,6 +15,7 @@ import ScratchGameDetail from './pages/ScratchGameDetail';
 import MiniGames from './pages/MiniGames';
 import SnakeArena from './pages/SnakeArena';
 import TankBattle from './pages/TankBattle';
+import BombParty from './pages/BombParty';
 import { CartProvider } from './context/CartContext';
 import { WishlistProvider } from './context/WishlistContext';
 
@@ -46,6 +47,7 @@ function App() {
                 <Route path="/mini-games" element={<MiniGames />} />
                 <Route path="/snake-arena" element={<SnakeArena />} />
                 <Route path="/tank-battle" element={<TankBattle />} />
+                <Route path="/bomb-party" element={<BombParty />} />
               </Routes>
             </main>
 

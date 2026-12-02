@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { fetchAllLocalGames } from '../services/localApi';
 
@@ -221,6 +222,53 @@ const MiniGames = () => {
         <>
           {/* Game Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+            {/* Bomb Party Card */}
+            {(selectedGenre === 'All' || selectedGenre.toLowerCase().includes('action') || 'bomb party'.includes(searchQuery.toLowerCase()) || 'bomberman'.includes(searchQuery.toLowerCase())) && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4 }}
+                className="h-full"
+              >
+                <Link
+                  to="/bomb-party"
+                  className="w-full text-left group block relative rounded-2xl overflow-hidden bg-gradient-to-b from-slate-900 to-red-950/40 border border-orange-500/30 hover:border-orange-500/70 transition-all duration-300 h-full flex flex-col hover:shadow-[0_0_30px_rgba(234,88,12,0.3)] hover:-translate-y-1"
+                >
+                  <div className="aspect-[16/9] overflow-hidden bg-gradient-to-br from-red-900 via-orange-950 to-slate-900 relative shrink-0 flex items-center justify-center">
+                    <span className="text-6xl select-none group-hover:scale-125 transition-transform duration-500 filter drop-shadow-[0_0_15px_rgba(255,100,0,0.8)]">
+                      💣
+                    </span>
+                    <div className="absolute top-2 left-2 bg-orange-500/90 backdrop-blur-sm text-white text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider">
+                      MULTIPLAYER
+                    </div>
+                    <div className="absolute top-2 right-2 bg-red-500 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-lg animate-pulse">
+                      NEW
+                    </div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent opacity-60" />
+                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                      <div className="w-14 h-14 rounded-full bg-orange-500/90 backdrop-blur-sm flex items-center justify-center text-white shadow-[0_0_25px_rgba(234,88,12,0.6)] transform scale-75 group-hover:scale-100 transition-transform duration-300">
+                        <svg className="w-7 h-7 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                          <path d="M8 5v14l11-7z" />
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-4 flex-grow flex flex-col justify-between">
+                    <div>
+                      <h3 className="text-base font-bold text-white group-hover:text-orange-400 transition-colors line-clamp-2 leading-snug">
+                        Bomb Party 💣
+                      </h3>
+                      <span className="text-[10px] text-orange-400/80 bg-orange-950/60 border border-orange-500/20 px-2 py-0.5 rounded-md inline-block mt-1">
+                        Real-time Multiplayer
+                      </span>
+                      <p className="text-xs text-slate-400 mt-2 line-clamp-2">
+                        Battle up to 8 players in real-time Bomberman action! Place bombs, pick up power-ups, and be the last standing.
+                      </p>
+                    </div>
+                  </div>
+                </Link>
+              </motion.div>
+            )}
             {displayedGames.map((game, index) => (
               <motion.div
                 key={game.id}

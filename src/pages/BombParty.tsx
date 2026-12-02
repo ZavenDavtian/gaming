@@ -1,0 +1,348 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import MainMenu from '../components/bomb-party/MainMenu';
+import Lobby from '../components/bomb-party/Lobby';
+import GameCanvas from '../components/bomb-party/GameCanvas';
+import HUD from '../components/bomb-party/HUD';
+import GameOverScreen from '../components/bomb-party/GameOverScreen';
+import HowToPlay from '../components/bomb-party/HowToPlay';
+import SettingsModal from '../components/bomb-party/SettingsModal';
+import { useGameSocket } from '../components/bomb-party/useGameSocket';
+
+const PLAYER_COLORS = ['#FF4444', '#44FF44', '#4444FF', '#FFFF44', '#FF44FF', '#44FFFF', '#FF8844', '#8844FF'];
+
+type AppScreen = 'menu' | 'lobby' | 'game' | 'gameover';
+
+const MOVE_THROTTLE_MS = 125;
+
+interface JoinModalProps {
+  mode: 'create' | 'join' | 'public' | null;
+  onClose: () => void;
+  onSubmit: (name: string, code?: string) => void;
+  error: string | null;
+}
+
+const JoinModal: React.FC<JoinModalProps> = ({ mode, onClose, onSubmit, error }) => {
+  const [name, setName] = useState(() => localStorage.getItem('bombPartyName') || '');
+  const [code, setCode] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    localStorage.setItem('bombPartyName', name.trim());
+    onSubmit(name.trim(), code.trim().toUpperCase() || undefined);
+  };
+
+  if (!mode) return null;
+
+  const title = mode === 'create' ? '🏠 Create Room' : mode === 'join' ? '🔗 Join Room' : '🌐 Play Online';
+  const btnLabel = mode === 'create' ? 'Create' : mode === 'join' ? 'Join' : 'Find Match';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        className="bg-slate-900 border border-slate-700 rounded-2xl p-8 w-full max-w-sm"
+      >
+        <h2 className="text-2xl font-black text-white mb-6">{title}</h2>
+        {error && <div className="mb-4 px-4 py-3 bg-red-900/40 border border-red-700 rounded-xl text-red-300 text-sm">{error}</div>}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-slate-400 text-sm mb-1.5">Your Name</label>
+            <input
+              autoFocus
+              type="text"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              maxLength={16}
+              placeholder="Enter your name..."
+              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+            />
+          </div>
+          {mode === 'join' && (
+            <div>
+              <label className="block text-slate-400 text-sm mb-1.5">Room Code</label>
+              <input
+                type="text"
+                value={code}
+                onChange={e => setCode(e.target.value.toUpperCase())}
+                maxLength={6}
+                placeholder="XXXXXX"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 font-mono tracking-widest text-xl text-center focus:outline-none focus:border-orange-500"
+              />
+            </div>
+          )}
+          <div className="flex gap-3">
+            <button type="button" onClick={onClose} className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold transition-colors">Cancel</button>
+            <motion.button
+              type="submit"
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              className="flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 text-white font-bold"
+            >
+              {btnLabel}
+            </motion.button>
+          </div>
+        </form>
+      </motion.div>
+    </div>
+  );
+};
+
+const BombParty: React.FC = () => {
+  const [screen, setScreen] = useState<AppScreen>('menu');
+  const [joinMode, setJoinMode] = useState<'create' | 'join' | 'public' | null>(null);
+  const [showHowToPlay, setShowHowToPlay] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [playerColorMap, setPlayerColorMap] = useState<Record<string, string>>({});
+
+  const lastMoveRef = useRef<number>(0);
+  const gamePhaseRef = useRef<string>('lobby');
+
+  const {
+    socket,
+    roomState,
+    gameState,
+    myId,
+    activeExplosions,
+    error,
+    connectionStatus,
+    chatMessages,
+    winnerId,
+    winnerName,
+    createRoom,
+    joinRoom,
+    joinPublic,
+    startGame,
+    sendMove,
+    placeBomb,
+    detonateBombs,
+    sendChat,
+    changeMap,
+    playAgain,
+    leaveRoom,
+  } = useGameSocket();
+
+  // Track game phase in ref for keyboard handler
+  useEffect(() => {
+    gamePhaseRef.current = gameState?.phase || 'lobby';
+  }, [gameState?.phase]);
+
+  // Transition between menu, lobby, game, and gameover
+  useEffect(() => {
+    if (gameState?.phase === 'gameover' || (winnerId != null && screen === 'game')) {
+      if (screen !== 'gameover') setScreen('gameover');
+    } else if (gameState && winnerId == null) {
+      if (screen !== 'game') setScreen('game');
+    } else if (roomState && !gameState) {
+      if (screen !== 'lobby') setScreen('lobby');
+    } else if (!roomState && !gameState) {
+      if (screen !== 'menu') setScreen('menu');
+    }
+  }, [roomState, gameState, winnerId, screen]);
+
+  // Build player color map when room players change
+  useEffect(() => {
+    if (Array.isArray(roomState?.players)) {
+      const map: Record<string, string> = {};
+      roomState.players.forEach((p, idx) => {
+        map[p.id] = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+      });
+      setPlayerColorMap(map);
+    }
+  }, [roomState?.players]);
+
+  // Handle countdown event from socket
+  useEffect(() => {
+    if (!socket) return;
+    const handler = (data: { count: number }) => {
+      setCountdown(data.count);
+      if (data.count === 0) setTimeout(() => setCountdown(null), 500);
+    };
+    socket.on('countdown', handler);
+    return () => { socket.off('countdown', handler); };
+  }, [socket]);
+
+  // Keyboard controls
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (screen !== 'game' || !roomState) return;
+
+      const phase = gamePhaseRef.current;
+      const myPlayer = myId && gameState?.players[myId];
+      if (phase !== 'playing' || !myPlayer?.alive) return;
+
+      const roomCode = roomState.roomCode;
+      const now = Date.now();
+
+      switch (e.code) {
+        case 'KeyW':
+        case 'ArrowUp':
+          e.preventDefault();
+          if (now - lastMoveRef.current >= MOVE_THROTTLE_MS) {
+            lastMoveRef.current = now;
+            sendMove('up', roomCode);
+          }
+          break;
+        case 'KeyS':
+        case 'ArrowDown':
+          e.preventDefault();
+          if (now - lastMoveRef.current >= MOVE_THROTTLE_MS) {
+            lastMoveRef.current = now;
+            sendMove('down', roomCode);
+          }
+          break;
+        case 'KeyA':
+        case 'ArrowLeft':
+          e.preventDefault();
+          if (now - lastMoveRef.current >= MOVE_THROTTLE_MS) {
+            lastMoveRef.current = now;
+            sendMove('left', roomCode);
+          }
+          break;
+        case 'KeyD':
+        case 'ArrowRight':
+          e.preventDefault();
+          if (now - lastMoveRef.current >= MOVE_THROTTLE_MS) {
+            lastMoveRef.current = now;
+            sendMove('right', roomCode);
+          }
+          break;
+        case 'Space':
+          e.preventDefault();
+          placeBomb(roomCode);
+          break;
+        case 'KeyE':
+          e.preventDefault();
+          detonateBombs(roomCode);
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [screen, roomState, myId, gameState, sendMove, placeBomb, detonateBombs]);
+
+  const handleJoinSubmit = (name: string, code?: string) => {
+    if (joinMode === 'create') createRoom(name, true);
+    else if (joinMode === 'join' && code) joinRoom(name, code);
+    else if (joinMode === 'public') joinPublic(name);
+    setJoinMode(null);
+  };
+
+  const handleStartGame = () => {
+    if (roomState) startGame(roomState.roomCode);
+  };
+
+  const handleLeave = () => {
+    leaveRoom(roomState?.roomCode);
+    setCountdown(null);
+    setPlayerColorMap({});
+    setScreen('menu');
+  };
+
+  const handlePlayAgain = () => {
+    setCountdown(null);
+    if (roomState) {
+      playAgain(roomState.roomCode);
+      setScreen('lobby');
+    } else {
+      leaveRoom();
+      setScreen('menu');
+    }
+  };
+
+  const handleChat = (text: string) => {
+    if (roomState) sendChat(roomState.roomCode, text);
+  };
+
+  const handleChangeMap = (mapId: string) => {
+    if (roomState) changeMap(mapId);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-[#0d0d1a] overflow-y-auto" style={{ zIndex: 100 }}>
+      <AnimatePresence mode="wait">
+        {screen === 'menu' && (
+          <motion.div key="menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full">
+            <MainMenu
+              connectionStatus={connectionStatus}
+              onPlayOnline={() => setJoinMode('public')}
+              onCreateRoom={() => setJoinMode('create')}
+              onJoinRoom={() => setJoinMode('join')}
+              onHowToPlay={() => setShowHowToPlay(true)}
+              onSettings={() => setShowSettings(true)}
+            />
+          </motion.div>
+        )}
+
+        {screen === 'lobby' && roomState && (
+          <motion.div key="lobby" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full">
+            <Lobby
+              roomState={roomState}
+              myId={myId}
+              onStartGame={handleStartGame}
+              onLeave={handleLeave}
+              onChat={handleChat}
+              onChangeMap={handleChangeMap}
+              chatMessages={chatMessages}
+            />
+          </motion.div>
+        )}
+
+        {screen === 'game' && gameState && (
+          <motion.div key="game" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full relative flex items-center justify-center bg-[#0d0d1a]">
+            <GameCanvas
+              gameState={gameState}
+              myId={myId}
+              activeExplosions={activeExplosions}
+              playerColorMap={playerColorMap}
+            />
+            <HUD
+              gameState={gameState}
+              myId={myId}
+              countdown={countdown}
+              playerColorMap={playerColorMap}
+            />
+          </motion.div>
+        )}
+
+        {screen === 'gameover' && (
+          <motion.div key="gameover" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full">
+            <GameOverScreen
+              gameState={gameState}
+              myId={myId}
+              winnerId={winnerId}
+              winnerName={winnerName}
+              onPlayAgain={handlePlayAgain}
+              onMainMenu={handleLeave}
+              playerColorMap={playerColorMap}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Join/Create Modal */}
+      {joinMode && (
+        <JoinModal
+          mode={joinMode}
+          onClose={() => setJoinMode(null)}
+          onSubmit={handleJoinSubmit}
+          error={error}
+        />
+      )}
+
+      {/* How to play modal */}
+      {showHowToPlay && <HowToPlay onClose={() => setShowHowToPlay(false)} />}
+
+      {/* Settings modal */}
+      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+    </div>
+  );
+};
+
+export default BombParty;

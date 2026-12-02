@@ -392,8 +392,19 @@ export default function SnakeCanvas({
       }
     };
 
+    const handleBlur = () => {
+      gameStateRef.current.keysDown = {};
+      gameStateRef.current.mouse.isDown = false;
+      const snakes = gameStateRef.current.snakes || [];
+      snakes.forEach((s) => {
+        if (s.isPlayer) s.isBoosting = false;
+      });
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleBlur);
     const canvas = canvasRef.current;
     if (canvas) {
       canvas.addEventListener('mousemove', handleMouseMove);
@@ -405,6 +416,8 @@ export default function SnakeCanvas({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleBlur);
       if (canvas) {
         canvas.removeEventListener('mousemove', handleMouseMove);
         canvas.removeEventListener('mousedown', handleMouseDown);
