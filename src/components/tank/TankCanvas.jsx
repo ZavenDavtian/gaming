@@ -162,6 +162,12 @@ export default function TankCanvas({
         gameStateRef.current.camera.shake = Math.min(18, gameStateRef.current.camera.shake + 8);
       }
 
+      // Retaliation aggro: bots turn and retaliate against whoever shot them!
+      if (tank.isBot && attackerId && attackerId !== tank.id && tank.botState) {
+        tank.botState.targetTankId = attackerId;
+        tank.botState.retargetTimer = 4.0;
+      }
+
       if (tank.health <= 0) {
         tank.alive = false;
         triggerExplosionRef.current?.(tank.x, tank.y, 80, 50, 'tank');
@@ -174,7 +180,14 @@ export default function TankCanvas({
           addKillFeedItem(p1.name, tank.name, 'Annihilated');
           tankAudio.playVictory();
         } else {
-          addKillFeedItem(attackerId, tank.name, 'Destroyed');
+          const allEntities = [...gameStateRef.current.tanks, ...Array.from(gameStateRef.current.remoteTanks.values())];
+          const attackerTank = allEntities.find((t) => t.id === attackerId);
+          const attackerName = attackerTank ? attackerTank.name : attackerId || 'Combat Shell';
+          if (attackerTank && attackerTank.isBot) {
+            attackerTank.kills = (attackerTank.kills || 0) + 1;
+            attackerTank.score = (attackerTank.score || 0) + 100;
+          }
+          addKillFeedItem(attackerName, tank.name, 'Destroyed');
         }
 
         if (mode === 'online' && tank.isPlayer) {
@@ -188,10 +201,14 @@ export default function TankCanvas({
         // Check if game over in local 2p or SP
         if (mode === 'local2p' || mode === 'sp') {
           const alivePlayers = gameStateRef.current.tanks.filter((t) => t.isPlayer && t.alive);
+          const aliveBots = gameStateRef.current.tanks.filter((t) => t.isBot && t.alive);
           if (alivePlayers.length === 0) {
             gameStateRef.current.gameOver = true;
             if (onGameOver) onGameOver({ winner: null, tanks: gameStateRef.current.tanks });
           } else if (mode === 'local2p' && alivePlayers.length === 1) {
+            gameStateRef.current.gameOver = true;
+            if (onGameOver) onGameOver({ winner: alivePlayers[0], tanks: gameStateRef.current.tanks });
+          } else if (mode === 'sp' && aliveBots.length === 0 && gameStateRef.current.tanks.some((t) => t.isBot)) {
             gameStateRef.current.gameOver = true;
             if (onGameOver) onGameOver({ winner: alivePlayers[0], tanks: gameStateRef.current.tanks });
           }
@@ -517,7 +534,9 @@ export default function TankCanvas({
           botState: {
             changeDirTimer: 0,
             desiredAngle: spawn.angle,
-            targetEnemyId: 'player-1',
+            targetTankId: null,
+            retargetTimer: Math.random() * 2,
+            respawnTimer: 0,
             dodgeTimer: 0,
           },
         });
@@ -841,26 +860,26 @@ export default function TankCanvas({
     }
   }, []);
 
-  // Smart AI Bot logic
-  const updateAIBot = useCallback((bot, player, dt) => {
-    if (!player || !player.alive) return;
+  // Smart AI Bot logic (Supports targeting players, remote allies, or other rival bots!)
+  const updateAIBot = useCallback((bot, target, dt) => {
+    if (!target || !target.alive) return;
 
     const bState = bot.botState;
     bState.changeDirTimer -= dt;
 
-    const distToPlayer = Math.hypot(player.x - bot.x, player.y - bot.y);
-    const angleToPlayer = Math.atan2(player.y - bot.y, player.x - bot.x);
+    const distToTarget = Math.hypot(target.x - bot.x, target.y - bot.y);
+    const angleToTarget = Math.atan2(target.y - bot.y, target.x - bot.x);
 
-    bot.turretAngle = angleToPlayer;
+    bot.turretAngle = angleToTarget;
 
-    if (distToPlayer > 300) {
-      bState.desiredAngle = angleToPlayer;
-    } else if (distToPlayer < 160) {
-      bState.desiredAngle = angleToPlayer + Math.PI;
+    if (distToTarget > 320) {
+      bState.desiredAngle = angleToTarget;
+    } else if (distToTarget < 150) {
+      bState.desiredAngle = angleToTarget + Math.PI;
     } else {
       if (bState.changeDirTimer <= 0) {
-        bState.changeDirTimer = 2 + Math.random() * 2;
-        bState.desiredAngle = angleToPlayer + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+        bState.changeDirTimer = 1.8 + Math.random() * 2;
+        bState.desiredAngle = angleToTarget + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
       }
     }
 
@@ -880,7 +899,7 @@ export default function TankCanvas({
     const botStats = bot.tankDef.stats;
     const cooldown = botDifficulty === 'hard' ? botStats.fireRate * 1.1 : botDifficulty === 'medium' ? botStats.fireRate * 1.5 : botStats.fireRate * 2.2;
 
-    if (distToPlayer < 650 && now - (bot.lastFired || 0) > cooldown) {
+    if (distToTarget < 650 && now - (bot.lastFired || 0) > cooldown) {
       bot.lastFired = now;
       fireBullet(bot);
     }
@@ -1063,25 +1082,74 @@ export default function TankCanvas({
       }
     }
 
-    // 3. AI BOTS (SP & Online)
+    // 3. AI BOTS (SP & Online - Free-For-All: Bots attack each other AND players!)
     if (mode === 'sp' || mode === 'online') {
-      const allTargets = [
-        p1 && p1.alive ? p1 : null,
-        ...Array.from(state.remoteTanks.values()).filter((r) => r.alive),
-      ].filter(Boolean);
+      const allCombatants = [
+        ...state.tanks,
+        ...Array.from(state.remoteTanks.values()),
+      ];
+
+      // Respawn eliminated bots in Online mode after 7s to keep action going
+      if (mode === 'online') {
+        state.tanks.forEach((tank, idx) => {
+          if (!tank.isBot || tank.alive) return;
+          tank.botState.respawnTimer = (tank.botState.respawnTimer || 0) + dt;
+          if (tank.botState.respawnTimer > 7) {
+            tank.botState.respawnTimer = 0;
+            const spawns = state.map.spawns.slice(1);
+            const spawn = spawns[idx % spawns.length] || { x: 300, y: 300, angle: 0 };
+            tank.x = spawn.x + (Math.random() - 0.5) * 60;
+            tank.y = spawn.y + (Math.random() - 0.5) * 60;
+            tank.hullAngle = spawn.angle;
+            tank.turretAngle = spawn.angle;
+            tank.health = tank.maxHealth;
+            tank.shield = 0;
+            tank.alive = true;
+            tank.botState.targetTankId = null;
+            tank.botState.retargetTimer = 0;
+            addKillFeedItem(tank.name, 'Redeployed', 'Reinforcements');
+          }
+        });
+      }
 
       state.tanks.forEach((tank) => {
         if (!tank.isBot || !tank.alive) return;
-        let nearestTarget = p1;
-        let minDist = Infinity;
-        for (const t of allTargets) {
-          const dist = Math.hypot(t.x - tank.x, t.y - tank.y);
-          if (dist < minDist) {
-            minDist = dist;
-            nearestTarget = t;
+
+        // Potential targets: all OTHER tanks that are ALIVE (including other rival bots, players, and friends!)
+        const validTargets = allCombatants.filter(
+          (other) => other.id !== tank.id && other.alive
+        );
+
+        if (validTargets.length === 0) return;
+
+        const bState = tank.botState;
+        bState.retargetTimer = (bState.retargetTimer || 0) - dt;
+
+        // Find currently locked target if still valid
+        let target = validTargets.find((t) => t.id === bState.targetTankId);
+
+        // If no target, target dead, or retarget timer expired: pick a new target!
+        if (!target || !target.alive || bState.retargetTimer <= 0) {
+          let bestTarget = validTargets[0];
+          let bestScore = Infinity;
+
+          for (const cand of validTargets) {
+            const dist = Math.hypot(cand.x - tank.x, cand.y - tank.y);
+            // Bots naturally engage nearby targets; slight 0.85 multiplier for other bots to encourage bot-vs-bot duels!
+            const botBias = cand.isBot ? 0.85 : 1.0;
+            const score = dist * botBias * (0.8 + Math.random() * 0.4);
+            if (score < bestScore) {
+              bestScore = score;
+              bestTarget = cand;
+            }
           }
+
+          target = bestTarget;
+          bState.targetTankId = target.id;
+          bState.retargetTimer = 2.5 + Math.random() * 3.0; // keep locked on this target for 2.5 - 5.5s
         }
-        updateAIBot(tank, nearestTarget, dt);
+
+        updateAIBot(tank, target, dt);
       });
     }
 
@@ -1362,7 +1430,7 @@ export default function TankCanvas({
         gameOver: state.gameOver,
       });
     }
-  }, [mode, updatePlayerInput, fireBullet, collectPowerup, triggerExplosion, spawnWallDebris, applyDamageToTank, updateAIBot, onGameStatsUpdate]);
+  }, [mode, updatePlayerInput, fireBullet, collectPowerup, triggerExplosion, spawnWallDebris, applyDamageToTank, updateAIBot, onGameStatsUpdate, addKillFeedItem]);
 
   // Render Function
   const renderGame = useCallback((ctx, canvas) => {

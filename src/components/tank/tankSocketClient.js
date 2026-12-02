@@ -223,7 +223,7 @@ class TankSocketClient {
       const PeerClass = await loadPeerJS();
       if (!PeerClass) return;
 
-      const hostPeerId = `nxtank_${cleanRoom}_host`;
+      const hostPeerId = `nxtank-${cleanRoom}-host`;
       const peerConfig = {
         debug: 0,
         config: {
@@ -265,7 +265,7 @@ class TankSocketClient {
             peerInstance.destroy();
           } catch (_) {}
 
-          const guestPeerId = `nxtank_${cleanRoom}_${Math.random().toString(36).substring(2, 7)}`;
+          const guestPeerId = `nxtank-${cleanRoom}-${Math.random().toString(36).substring(2, 7)}`;
           const guestPeer = new PeerClass(guestPeerId, peerConfig);
           this.peer = guestPeer;
 
@@ -273,13 +273,35 @@ class TankSocketClient {
             this.isHost = false;
             console.log(`[TankSocketClient] WebRTC Guest joined room ${this.roomId} (ID: ${id})`);
 
-            // Connect to the room host
-            const conn = guestPeer.connect(hostPeerId, { reliable: true });
-            this.setupPeerConnection(conn);
+            const connectToHost = () => {
+              if (this.peerConnections.size > 0 || !this.peer) return;
+              try {
+                const conn = guestPeer.connect(hostPeerId, { reliable: true });
+                this.setupPeerConnection(conn);
+              } catch (_) {}
+            };
+
+            connectToHost();
+
+            // Also listen in case host reaches out
+            guestPeer.on('connection', (conn) => {
+              this.setupPeerConnection(conn);
+            });
           });
 
           guestPeer.on('error', (gErr) => {
-            console.warn('[TankSocketClient] Guest WebRTC warning:', gErr.type);
+            console.warn('[TankSocketClient] Guest WebRTC event:', gErr.type);
+            // If host isn't deployed yet, retry connecting every 2 seconds
+            if (gErr.type === 'peer-unavailable') {
+              setTimeout(() => {
+                if (this.peerConnections.size === 0 && this.peer === guestPeer) {
+                  try {
+                    const retryConn = guestPeer.connect(hostPeerId, { reliable: true });
+                    this.setupPeerConnection(retryConn);
+                  } catch (_) {}
+                }
+              }, 2000);
+            }
           });
         }
       });
@@ -291,8 +313,9 @@ class TankSocketClient {
   setupPeerConnection(conn) {
     if (!conn) return;
 
-    conn.on('open', () => {
-      this.peerConnections.set(conn.peer || conn.connectionId, conn);
+    const handleOpen = () => {
+      const peerId = conn.peer || conn.connectionId;
+      this.peerConnections.set(peerId, conn);
       if (this.transport !== 'websocket') {
         this.setStatus('connected', 'webrtc');
       }
@@ -309,7 +332,14 @@ class TankSocketClient {
           mapId: this.playerMapId,
         });
       } catch (_) {}
-    });
+    };
+
+    // If connection is already open (very common on the receiving host), handle immediately!
+    if (conn.open) {
+      handleOpen();
+    } else {
+      conn.on('open', handleOpen);
+    }
 
     conn.on('data', (data) => {
       this.handleIncomingMessage(data);
@@ -331,8 +361,8 @@ class TankSocketClient {
       this.emit('player_left', conn.peer || conn.connectionId);
     });
 
-    conn.on('error', () => {
-      this.peerConnections.delete(conn.peer || conn.connectionId);
+    conn.on('error', (err) => {
+      console.warn('[TankSocketClient] Peer connection warning:', err);
     });
   }
 

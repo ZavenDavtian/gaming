@@ -23,6 +23,7 @@ import {
   FiShield,
   FiMessageSquare,
   FiSend,
+  FiWifi,
 } from 'react-icons/fi';
 import TankCanvas from '../components/tank/TankCanvas';
 import { TANK_CLASSES } from '../components/tank/tanks';
@@ -176,6 +177,7 @@ export default function TankBattle() {
   const [roomCode, setRoomCode] = useState(initialRoom);
   const [socketUrl, setSocketUrl] = useState('ws://localhost:8081');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedLanLink, setCopiedLanLink] = useState(false);
   const [socketStatus, setSocketStatus] = useState({ status: 'disconnected', transport: 'none', ping: 0, isUsingBroadcast: false });
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState('');
@@ -261,6 +263,15 @@ export default function TankBattle() {
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
+  };
+
+  const handleCopyLanLink = () => {
+    const port = window.location.port ? `:${window.location.port}` : '';
+    const lanUrl = `http://192.168.1.216${port}/tank-battle?room=${roomCode}&map=${selectedMapId}`;
+    navigator.clipboard?.writeText(lanUrl).then(() => {
+      setCopiedLanLink(true);
+      setTimeout(() => setCopiedLanLink(false), 2500);
+    }).catch(() => {});
   };
 
   const handleSendChat = (e) => {
@@ -517,6 +528,15 @@ export default function TankBattle() {
                     {copiedLink ? <FiCheck className="text-emerald-400" /> : <FiCopy />}
                     <span>{copiedLink ? 'Link Copied!' : 'Copy Invite Link'}</span>
                   </button>
+                  {(window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+                    <button
+                      onClick={handleCopyLanLink}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 hover:from-amber-500/30 hover:to-orange-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition-all shadow-md"
+                    >
+                      {copiedLanLink ? <FiCheck className="text-emerald-400" /> : <FiWifi />}
+                      <span>{copiedLanLink ? 'Wi-Fi Link Copied!' : 'Copy Wi-Fi Link (For Other Devices)'}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Commander Call-Sign */}
