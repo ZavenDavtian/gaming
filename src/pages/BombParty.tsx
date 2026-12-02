@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import MainMenu from '../components/bomb-party/MainMenu';
 import Lobby from '../components/bomb-party/Lobby';
@@ -17,14 +18,22 @@ const MOVE_THROTTLE_MS = 125;
 
 interface JoinModalProps {
   mode: 'create' | 'join' | 'public' | null;
+  initialCode?: string;
+  invited?: boolean;
   onClose: () => void;
   onSubmit: (name: string, code?: string) => void;
   error: string | null;
 }
 
-const JoinModal: React.FC<JoinModalProps> = ({ mode, onClose, onSubmit, error }) => {
+const JoinModal: React.FC<JoinModalProps> = ({ mode, initialCode = '', invited = false, onClose, onSubmit, error }) => {
   const [name, setName] = useState(() => localStorage.getItem('bombPartyName') || '');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(initialCode);
+
+  useEffect(() => {
+    if (initialCode) {
+      setCode(initialCode.toUpperCase());
+    }
+  }, [initialCode]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,8 +44,12 @@ const JoinModal: React.FC<JoinModalProps> = ({ mode, onClose, onSubmit, error })
 
   if (!mode) return null;
 
-  const title = mode === 'create' ? '🏠 Create Room' : mode === 'join' ? '🔗 Join Room' : '🌐 Play Online';
-  const btnLabel = mode === 'create' ? 'Create' : mode === 'join' ? 'Join' : 'Find Match';
+  const title = mode === 'create'
+    ? '🏠 Create Room'
+    : mode === 'join'
+    ? (invited ? '💌 Room Invite' : '🔗 Join Room')
+    : '🌐 Play Online';
+  const btnLabel = mode === 'create' ? 'Create' : mode === 'join' ? 'Join Room' : 'Find Match';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -45,7 +58,13 @@ const JoinModal: React.FC<JoinModalProps> = ({ mode, onClose, onSubmit, error })
         animate={{ scale: 1, opacity: 1 }}
         className="bg-slate-900 border border-slate-700 rounded-2xl p-8 w-full max-w-sm"
       >
-        <h2 className="text-2xl font-black text-white mb-6">{title}</h2>
+        <h2 className="text-2xl font-black text-white mb-2">{title}</h2>
+        {invited && mode === 'join' && (
+          <p className="text-sm text-orange-300 mb-4">
+            You were invited to room <span className="font-mono font-bold text-white">{code}</span>! Enter your name to jump in.
+          </p>
+        )}
+        {!invited && <div className="mb-4" />}
         {error && <div className="mb-4 px-4 py-3 bg-red-900/40 border border-red-700 rounded-xl text-red-300 text-sm">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -91,8 +110,11 @@ const JoinModal: React.FC<JoinModalProps> = ({ mode, onClose, onSubmit, error })
 };
 
 const BombParty: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const invitedRoomCode = (searchParams.get('room') || '').trim().toUpperCase();
   const [screen, setScreen] = useState<AppScreen>('menu');
-  const [joinMode, setJoinMode] = useState<'create' | 'join' | 'public' | null>(null);
+  const [joinMode, setJoinMode] = useState<'create' | 'join' | 'public' | null>(() => (invitedRoomCode ? 'join' : null));
+  const [inviteHandled, setInviteHandled] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -138,10 +160,23 @@ const BombParty: React.FC = () => {
       if (screen !== 'game') setScreen('game');
     } else if (roomState && !gameState) {
       if (screen !== 'lobby') setScreen('lobby');
+      if (roomState.roomCode && searchParams.get('room') !== roomState.roomCode) {
+        const next = new URLSearchParams(searchParams);
+        next.set('room', roomState.roomCode);
+        setSearchParams(next, { replace: true });
+      }
     } else if (!roomState && !gameState) {
       if (screen !== 'menu') setScreen('menu');
     }
-  }, [roomState, gameState, winnerId, screen]);
+  }, [roomState, gameState, winnerId, screen, searchParams, setSearchParams]);
+
+  // Auto-open join modal when landing with an invite URL (?room=XXXXXX)
+  useEffect(() => {
+    if (invitedRoomCode && !roomState && !gameState && !inviteHandled && screen === 'menu') {
+      setJoinMode('join');
+      setInviteHandled(true);
+    }
+  }, [invitedRoomCode, roomState, gameState, inviteHandled, screen]);
 
   // Build player color map when room players change
   useEffect(() => {
@@ -242,6 +277,9 @@ const BombParty: React.FC = () => {
     leaveRoom(roomState?.roomCode);
     setCountdown(null);
     setPlayerColorMap({});
+    const next = new URLSearchParams(searchParams);
+    next.delete('room');
+    setSearchParams(next, { replace: true });
     setScreen('menu');
   };
 
@@ -330,6 +368,8 @@ const BombParty: React.FC = () => {
       {joinMode && (
         <JoinModal
           mode={joinMode}
+          initialCode={joinMode === 'join' ? invitedRoomCode : ''}
+          invited={Boolean(invitedRoomCode && joinMode === 'join')}
           onClose={() => setJoinMode(null)}
           onSubmit={handleJoinSubmit}
           error={error}

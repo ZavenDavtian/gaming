@@ -17,6 +17,7 @@ declare module 'react-icons/fi' {
   export const FiWifiOff: React.ComponentType<any>;
   export const FiCopy: React.ComponentType<any>;
   export const FiCheck: React.ComponentType<any>;
+  export const FiLink: React.ComponentType<any>;
   export const FiMap: React.ComponentType<any>;
   export const FiLogOut: React.ComponentType<any>;
   export const FiSend: React.ComponentType<any>;

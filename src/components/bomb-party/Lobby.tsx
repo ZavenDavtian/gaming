@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiCopy, FiCheck, FiPlay, FiLogOut, FiSend, FiMap } from 'react-icons/fi';
+import { FiCopy, FiCheck, FiPlay, FiLogOut, FiSend, FiMap, FiLink, FiWifi } from 'react-icons/fi';
 import { RoomState } from './types';
 import { ChatMessage } from './useGameSocket';
+import { getServerUrl } from './socketClient';
 
 const PLAYER_COLORS = ['#FF4444', '#44FF44', '#4444FF', '#FFFF44', '#FF44FF', '#44FFFF', '#FF8844', '#8844FF'];
 
@@ -33,6 +34,9 @@ const Lobby: React.FC<LobbyProps> = ({
   chatMessages,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedLanLink, setCopiedLanLink] = useState(false);
+  const [lanIp, setLanIp] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -40,15 +44,55 @@ const Lobby: React.FC<LobbyProps> = ({
   const players = Array.isArray(roomState?.players) ? roomState.players : [];
   const maxPlayers = roomState?.maxPlayers || 8;
   const canStart = isHost && players.length >= 2;
+  const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
+  useEffect(() => {
+    if (!isLocalhost) return;
+    fetch(`${getServerUrl()}/network-info`)
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (data?.lanIp) setLanIp(data.lanIp);
+      })
+      .catch(() => {});
+  }, [isLocalhost]);
+
+  const buildInviteUrl = (baseOrigin?: string) => {
+    const origin = baseOrigin || (typeof window !== 'undefined' ? window.location.origin : '');
+    const url = new URL('/bomb-party', origin);
+    url.searchParams.set('room', roomState.roomCode);
+    const serverUrl = getServerUrl();
+    if (serverUrl && serverUrl !== origin && !isLocalhost) {
+      url.searchParams.set('server', serverUrl);
+    }
+    return url.toString();
+  };
+
+  const inviteUrl = buildInviteUrl();
+  const lanInviteUrl = lanIp ? buildInviteUrl(`http://${lanIp}:${window.location.port || '3001'}`) : null;
+
   const copyCode = () => {
     navigator.clipboard.writeText(roomState.roomCode).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  const copyInviteLink = () => {
+    navigator.clipboard.writeText(inviteUrl).then(() => {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    });
+  };
+
+  const copyLanLink = () => {
+    if (!lanInviteUrl) return;
+    navigator.clipboard.writeText(lanInviteUrl).then(() => {
+      setCopiedLanLink(true);
+      setTimeout(() => setCopiedLanLink(false), 2500);
     });
   };
 
@@ -65,26 +109,53 @@ const Lobby: React.FC<LobbyProps> = ({
       <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Left panel */}
         <div className="md:col-span-2 space-y-4">
-          {/* Room code */}
+          {/* Room code & Invite link */}
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-slate-900 border border-slate-700 rounded-2xl p-6"
+            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 space-y-4"
           >
-            <h2 className="text-slate-400 text-sm font-semibold uppercase tracking-widest mb-2">Room Code</h2>
-            <div className="flex items-center gap-3">
-              <span className="text-5xl font-black tracking-widest text-orange-400 font-mono">
-                {roomState.roomCode}
-              </span>
-              <button
-                onClick={copyCode}
-                className="flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-              >
-                {copied ? <FiCheck className="text-green-400" /> : <FiCopy />}
-                <span className="text-sm">{copied ? 'Copied!' : 'Copy'}</span>
-              </button>
+            <div>
+              <h2 className="text-slate-400 text-sm font-semibold uppercase tracking-widest mb-2">Room Code & Invite Link</h2>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-4xl sm:text-5xl font-black tracking-widest text-orange-400 font-mono">
+                  {roomState.roomCode}
+                </span>
+                <button
+                  onClick={copyCode}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                >
+                  {copied ? <FiCheck className="text-green-400" /> : <FiCopy />}
+                  <span className="text-sm">{copied ? 'Copied!' : 'Copy Code'}</span>
+                </button>
+                <button
+                  onClick={copyInviteLink}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-500 hover:to-red-500 text-white font-semibold shadow-[0_0_15px_rgba(234,88,12,0.35)] transition-all"
+                >
+                  {copiedLink ? <FiCheck className="text-green-200" /> : <FiLink />}
+                  <span className="text-sm">{copiedLink ? 'Invite Link Copied!' : 'Copy Invite Link'}</span>
+                </button>
+                {lanInviteUrl && (
+                  <button
+                    onClick={copyLanLink}
+                    title="Copy Wi-Fi link for friends on the same network"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-300 font-semibold transition-all"
+                  >
+                    {copiedLanLink ? <FiCheck className="text-green-400" /> : <FiWifi />}
+                    <span className="text-sm">{copiedLanLink ? 'Wi-Fi Link Copied!' : 'Copy Wi-Fi Link'}</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <p className="text-slate-500 text-sm mt-2">Share this code with friends to join!</p>
+
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-mono text-slate-300 truncate select-all">
+                {inviteUrl}
+              </span>
+              <span className="text-[11px] text-slate-500 shrink-0">
+                One-click join link
+              </span>
+            </div>
           </motion.div>
 
           {/* Players */}
