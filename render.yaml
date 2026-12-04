@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: nexus-bomb-party-server
+    runtime: node
+    plan: free
+    rootDir: bomb-party-server
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: CLIENT_ORIGIN
+        value: https://nexus-online.netlify.app

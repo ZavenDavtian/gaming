@@ -44,21 +44,15 @@ If playing with friends on the same Wi-Fi network:
 ## ☁️ Deploying Online
 
 ### Option A: Render.com (Recommended Free/Low Cost)
-1. Push your repository to GitHub.
-2. In Render dashboard, click **New Web Service**.
-3. Choose your repository and set:
-   - **Root Directory**: `bomb-party-server`
-   - **Environment**: `Node`
-   - **Build Command**: `npm install`
-   - **Start Command**: `node server.js`
-   - **Environment Variables**:
-     - `PORT`: `3001` (or Render will assign one automatically via `process.env.PORT`)
-     - `CLIENT_ORIGIN`: Your frontend URL (e.g., `https://your-app.netlify.app` or `*`)
-4. Copy the assigned URL (e.g., `https://bomb-party-api.onrender.com`).
-5. In your frontend host (Vercel/Netlify), set environment variable:
+The repository includes a Render Blueprint at its root. Push the repository to GitHub, then in Render choose **New → Blueprint** and select it. Render will create the `nexus-bomb-party-server` web service from `bomb-party-server`; it sets `CLIENT_ORIGIN` to the production Netlify site and supplies its own `PORT`.
+
+After the service is live, copy its public HTTPS URL (for example, `https://nexus-bomb-party-server.onrender.com`). In Netlify, open the site's environment variables and set:
    ```bash
-   REACT_APP_BOMB_SERVER_URL=https://bomb-party-api.onrender.com
+   REACT_APP_BOMB_SERVER_URL=https://nexus-bomb-party-server.onrender.com
    ```
+Replace the example with the URL Render assigned. Trigger a new Netlify deploy so the React build picks up the variable. The game client uses this URL for its Socket.IO connection.
+
+Render's free web services may sleep when idle, so the first connection after inactivity can take a little while.
 
 ### Option B: Railway.app
 ```bash

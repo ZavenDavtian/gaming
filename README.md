@@ -1,3 +1,11 @@
+# Gaming
+
+## Bomb Party online server
+
+Run the multiplayer backend locally with `npm run server:bomb`.
+
+For the public Netlify game, deploy the backend using the root [`render.yaml`](./render.yaml) Blueprint in Render. Set `REACT_APP_BOMB_SERVER_URL` in Netlify to the public URL of the Render service, then redeploy the site. See [the Bomb Party server guide](./bomb-party-server/README.md) for deployment details.
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
