@@ -1,18 +1,18 @@
 {
   "files": {
-    "main.css": "/static/css/main.1bba204b.css",
-    "main.js": "/static/js/main.d8d4f9da.js",
+    "main.css": "/static/css/main.dbcf225b.css",
+    "main.js": "/static/js/main.2403388c.js",
     "static/js/453.8c98ee9f.chunk.js": "/static/js/453.8c98ee9f.chunk.js",
     "static/media/game_cover_2.png": "/static/media/game_cover_2.3398c8d16e3abda263fd.png",
     "static/media/game_cover_3.png": "/static/media/game_cover_3.cca1d113d357d1f562a1.png",
     "static/media/game_cover_1.png": "/static/media/game_cover_1.a3736dc9fbb2cb291af7.png",
     "index.html": "/index.html",
-    "main.1bba204b.css.map": "/static/css/main.1bba204b.css.map",
-    "main.d8d4f9da.js.map": "/static/js/main.d8d4f9da.js.map",
+    "main.dbcf225b.css.map": "/static/css/main.dbcf225b.css.map",
+    "main.2403388c.js.map": "/static/js/main.2403388c.js.map",
     "453.8c98ee9f.chunk.js.map": "/static/js/453.8c98ee9f.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.1bba204b.css",
-    "static/js/main.d8d4f9da.js"
+    "static/css/main.dbcf225b.css",
+    "static/js/main.2403388c.js"
   ]
 }
