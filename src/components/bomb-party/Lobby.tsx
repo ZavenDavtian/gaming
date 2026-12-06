@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FiCopy, FiCheck, FiPlay, FiLogOut, FiSend, FiMap, FiLink, FiWifi } from 'react-icons/fi';
 import { RoomState } from './types';
-import { ChatMessage } from './useGameSocket';
+import { ChatMessage, TransportMode } from './useGameSocket';
 import { getServerUrl } from './socketClient';
 
 const PLAYER_COLORS = ['#FF4444', '#44FF44', '#4444FF', '#FFFF44', '#FF44FF', '#44FFFF', '#FF8844', '#8844FF'];
@@ -17,6 +17,7 @@ const MAP_OPTIONS = [
 interface LobbyProps {
   roomState: RoomState;
   myId: string | null;
+  transportMode?: TransportMode;
   onStartGame: () => void;
   onLeave: () => void;
   onChat: (text: string) => void;
@@ -27,6 +28,7 @@ interface LobbyProps {
 const Lobby: React.FC<LobbyProps> = ({
   roomState,
   myId,
+  transportMode = 'server',
   onStartGame,
   onLeave,
   onChat,
@@ -51,22 +53,24 @@ const Lobby: React.FC<LobbyProps> = ({
   }, [chatMessages]);
 
   useEffect(() => {
-    if (!isLocalhost) return;
+    if (!isLocalhost || transportMode !== 'server') return;
     fetch(`${getServerUrl()}/network-info`)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data?.lanIp) setLanIp(data.lanIp);
       })
       .catch(() => {});
-  }, [isLocalhost]);
+  }, [isLocalhost, transportMode]);
 
   const buildInviteUrl = (baseOrigin?: string) => {
     const origin = baseOrigin || (typeof window !== 'undefined' ? window.location.origin : '');
     const url = new URL('/bomb-party', origin);
     url.searchParams.set('room', roomState.roomCode);
-    const serverUrl = getServerUrl();
-    if (serverUrl && serverUrl !== origin && !isLocalhost) {
-      url.searchParams.set('server', serverUrl);
+    if (transportMode === 'server') {
+      const serverUrl = getServerUrl();
+      if (serverUrl && serverUrl !== origin && !isLocalhost) {
+        url.searchParams.set('server', serverUrl);
+      }
     }
     return url.toString();
   };

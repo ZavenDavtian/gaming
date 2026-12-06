@@ -3,12 +3,14 @@ import { motion } from 'framer-motion';
 import { FiX, FiVolume2, FiVolumeX, FiUser, FiServer, FiCheck } from 'react-icons/fi';
 import { bombPartyAudio } from './soundEngine';
 import { getServerUrl } from './socketClient';
+import { TransportMode } from './useGameSocket';
 
 interface SettingsModalProps {
   onClose: () => void;
+  transportMode?: TransportMode;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, transportMode = 'server' }) => {
   const [isMuted, setIsMuted] = useState(() => bombPartyAudio.isMuted);
   const [name, setName] = useState(() => localStorage.getItem('bombPartyName') || 'Bomber');
   const [savedName, setSavedName] = useState(false);
@@ -102,13 +104,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
           {/* Server Connection Info */}
           <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider">
-              <FiServer /> Server Host
+              <FiServer /> Multiplayer Transport
             </div>
             <div className="text-xs font-mono text-cyan-300 bg-slate-900 px-3 py-2 rounded-lg border border-slate-800 break-all">
-              {serverUrl}
+              {transportMode === 'p2p' ? 'Serverless WebRTC P2P + Cross-Tab (No server required)' : serverUrl}
             </div>
             <p className="text-[11px] text-slate-500">
-              For LAN / Internet multiplayer: run backend on <span className="font-mono text-slate-300">PORT 3001</span>.
+              {transportMode === 'p2p'
+                ? 'Automatically active on published static sites so invite links work everywhere.'
+                : 'Connected to dedicated Bomb Party server on port 3001.'}
             </p>
           </div>
         </div>

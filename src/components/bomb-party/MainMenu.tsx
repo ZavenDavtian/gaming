@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { FiPlay, FiPlus, FiLogIn, FiHelpCircle, FiSettings, FiWifi, FiWifiOff } from 'react-icons/fi';
-import { ConnectionStatus } from './useGameSocket';
+import { ConnectionStatus, TransportMode } from './useGameSocket';
+import { getServerUrl } from './socketClient';
 
 interface MainMenuProps {
   onPlayOnline: () => void;
@@ -9,7 +10,9 @@ interface MainMenuProps {
   onJoinRoom: () => void;
   onHowToPlay: () => void;
   onSettings: () => void;
+  onReconnect?: () => void;
   connectionStatus: ConnectionStatus;
+  transportMode?: TransportMode;
 }
 
 const BOMB_EMOJIS = ['💣', '💥', '🔥', '💣', '💥'];
@@ -69,7 +72,9 @@ const MainMenu: React.FC<MainMenuProps> = ({
   onJoinRoom,
   onHowToPlay,
   onSettings,
+  onReconnect,
   connectionStatus,
+  transportMode = 'server',
 }) => {
   const bgBombs = Array.from({ length: 12 }, (_, i) => ({
     id: i,
@@ -149,14 +154,16 @@ const MainMenu: React.FC<MainMenuProps> = ({
         <div className="flex items-center gap-2 mt-2">
           {isConnected ? (
             <>
-              <div className="w-2.5 h-2.5 rounded-full bg-green-400 animate-pulse" />
-              <FiWifi className="text-green-400" />
-              <span className="text-green-400 text-sm font-medium">Server Connected</span>
+              <div className={`w-2.5 h-2.5 rounded-full animate-pulse ${transportMode === 'p2p' ? 'bg-cyan-400' : 'bg-green-400'}`} />
+              <FiWifi className={transportMode === 'p2p' ? 'text-cyan-400' : 'text-green-400'} />
+              <span className={`text-sm font-medium ${transportMode === 'p2p' ? 'text-cyan-400' : 'text-green-400'}`}>
+                {transportMode === 'p2p' ? 'Online P2P Ready (Works Without Server)' : 'Server Connected'}
+              </span>
             </>
           ) : connectionStatus === 'reconnecting' ? (
             <>
               <div className="w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse" />
-              <span className="text-yellow-400 text-sm font-medium">Reconnecting...</span>
+              <span className="text-yellow-400 text-sm font-medium">Connecting...</span>
             </>
           ) : (
             <div className="flex flex-col items-center gap-1.5 text-center">
@@ -164,9 +171,18 @@ const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="w-2.5 h-2.5 rounded-full bg-red-400" />
                 <FiWifiOff className="text-red-400" />
                 <span className="text-red-400 text-sm font-medium">Disconnected — Server is offline</span>
+                {onReconnect && (
+                  <button
+                    type="button"
+                    onClick={onReconnect}
+                    className="ml-1 px-2.5 py-0.5 rounded-md bg-red-500/20 hover:bg-red-500/35 border border-red-500/40 text-red-200 text-xs font-bold transition-colors"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
               <p className="text-[11px] text-slate-400 font-mono bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800">
-                Start server in terminal: <span className="text-amber-300 font-bold">npm run server:bomb</span>
+                Server: <span className="text-cyan-300">{getServerUrl()}</span> · Start: <span className="text-amber-300 font-bold">npm run server:bomb</span>
               </p>
             </div>
           )}

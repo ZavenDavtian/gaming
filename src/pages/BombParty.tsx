@@ -117,20 +117,20 @@ const BombParty: React.FC = () => {
   const [inviteHandled, setInviteHandled] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [countdown, setCountdown] = useState<number | null>(null);
   const [playerColorMap, setPlayerColorMap] = useState<Record<string, string>>({});
 
   const lastMoveRef = useRef<number>(0);
   const gamePhaseRef = useRef<string>('lobby');
 
   const {
-    socket,
     roomState,
     gameState,
     myId,
     activeExplosions,
+    countdown,
     error,
     connectionStatus,
+    transportMode,
     chatMessages,
     winnerId,
     winnerName,
@@ -145,6 +145,7 @@ const BombParty: React.FC = () => {
     changeMap,
     playAgain,
     leaveRoom,
+    reconnect,
   } = useGameSocket();
 
   // Track game phase in ref for keyboard handler
@@ -188,17 +189,6 @@ const BombParty: React.FC = () => {
       setPlayerColorMap(map);
     }
   }, [roomState?.players]);
-
-  // Handle countdown event from socket
-  useEffect(() => {
-    if (!socket) return;
-    const handler = (data: { count: number }) => {
-      setCountdown(data.count);
-      if (data.count === 0) setTimeout(() => setCountdown(null), 500);
-    };
-    socket.on('countdown', handler);
-    return () => { socket.off('countdown', handler); };
-  }, [socket]);
 
   // Keyboard controls
   useEffect(() => {
@@ -275,7 +265,6 @@ const BombParty: React.FC = () => {
 
   const handleLeave = () => {
     leaveRoom(roomState?.roomCode);
-    setCountdown(null);
     setPlayerColorMap({});
     const next = new URLSearchParams(searchParams);
     next.delete('room');
@@ -284,7 +273,6 @@ const BombParty: React.FC = () => {
   };
 
   const handlePlayAgain = () => {
-    setCountdown(null);
     if (roomState) {
       playAgain(roomState.roomCode);
       setScreen('lobby');
@@ -309,11 +297,13 @@ const BombParty: React.FC = () => {
           <motion.div key="menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full">
             <MainMenu
               connectionStatus={connectionStatus}
+              transportMode={transportMode}
               onPlayOnline={() => setJoinMode('public')}
               onCreateRoom={() => setJoinMode('create')}
               onJoinRoom={() => setJoinMode('join')}
               onHowToPlay={() => setShowHowToPlay(true)}
               onSettings={() => setShowSettings(true)}
+              onReconnect={reconnect}
             />
           </motion.div>
         )}
@@ -323,6 +313,7 @@ const BombParty: React.FC = () => {
             <Lobby
               roomState={roomState}
               myId={myId}
+              transportMode={transportMode}
               onStartGame={handleStartGame}
               onLeave={handleLeave}
               onChat={handleChat}
@@ -380,7 +371,7 @@ const BombParty: React.FC = () => {
       {showHowToPlay && <HowToPlay onClose={() => setShowHowToPlay(false)} />}
 
       {/* Settings modal */}
-      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsModal transportMode={transportMode} onClose={() => setShowSettings(false)} />}
     </div>
   );
 };
