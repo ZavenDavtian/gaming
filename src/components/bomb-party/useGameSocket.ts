@@ -91,6 +91,7 @@ interface UseGameSocketReturn {
   playAgain: (roomCode: string) => void;
   leaveRoom: (roomCode?: string) => void;
   reconnect: () => void;
+  clearError: () => void;
 }
 
 export function useGameSocket(): UseGameSocketReturn {
@@ -441,6 +442,7 @@ export function useGameSocket(): UseGameSocketReturn {
   }, []);
 
   const createRoom = useCallback((playerName: string, isPrivate = true) => {
+    setError(null);
     currentPlayerNameRef.current = playerName;
     if (activeTransportRef.current === 'p2p') {
       p2pRef.current?.createRoom(playerName, isPrivate);
@@ -450,6 +452,7 @@ export function useGameSocket(): UseGameSocketReturn {
   }, []);
 
   const joinRoom = useCallback((playerName: string, roomCode: string) => {
+    setError(null);
     currentPlayerNameRef.current = playerName;
     currentRoomCodeRef.current = roomCode.toUpperCase();
     if (activeTransportRef.current === 'p2p') {
@@ -460,6 +463,7 @@ export function useGameSocket(): UseGameSocketReturn {
   }, []);
 
   const joinPublic = useCallback((playerName: string) => {
+    setError(null);
     currentPlayerNameRef.current = playerName;
     if (activeTransportRef.current === 'p2p') {
       p2pRef.current?.joinPublic(playerName);
@@ -570,6 +574,10 @@ export function useGameSocket(): UseGameSocketReturn {
     }
   }, []);
 
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
+
   return {
     socket: socketRef.current,
     roomState,
@@ -596,5 +604,6 @@ export function useGameSocket(): UseGameSocketReturn {
     playAgain,
     leaveRoom,
     reconnect,
+    clearError,
   };
 }

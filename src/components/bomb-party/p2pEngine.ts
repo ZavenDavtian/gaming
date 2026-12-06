@@ -52,7 +52,7 @@ declare global {
 
 let peerJsPromise: Promise<any> | null = null;
 function loadPeerJS(): Promise<any> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (typeof window === 'undefined' || typeof document === 'undefined') return Promise.resolve(null);
   if (window.Peer) return Promise.resolve(window.Peer);
   if (peerJsPromise) return peerJsPromise;
 
@@ -71,14 +71,28 @@ function loadPeerJS(): Promise<any> {
       return;
     }
 
-    const script = document.createElement('script');
-    script.id = 'peerjs-script';
-    script.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
-    script.async = true;
-    script.onload = () => resolve(window.Peer);
-    script.onerror = () => resolve(null);
-    document.head.appendChild(script);
-    setTimeout(() => resolve(window.Peer || null), 4500);
+    const loadScript = (src: string, fallbackSrc?: string) => {
+      const script = document.createElement('script');
+      script.id = 'peerjs-script';
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve(window.Peer || null);
+      script.onerror = () => {
+        if (fallbackSrc) {
+          script.remove();
+          loadScript(fallbackSrc);
+        } else {
+          resolve(null);
+        }
+      };
+      document.head.appendChild(script);
+    };
+
+    loadScript(
+      'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
+      'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'
+    );
+    setTimeout(() => resolve(window.Peer || null), 6000);
   });
 
   return peerJsPromise;
@@ -658,6 +672,7 @@ export class BombPartyP2PClient {
   private peerToPlayer = new Map<string, string>(); // peerId -> playerId
   private channel: BroadcastChannel | null = null;
   private room: P2PGameRoom | null = null;
+  private joinTimeout: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
   constructor() {
@@ -687,6 +702,10 @@ export class BombPartyP2PClient {
   }
 
   private cleanupRoomTransport() {
+    if (this.joinTimeout) {
+      clearTimeout(this.joinTimeout);
+      this.joinTimeout = null;
+    }
     if (this.channel) {
       try { this.channel.close(); } catch (_) {}
       this.channel = null;
@@ -708,9 +727,12 @@ export class BombPartyP2PClient {
   }
 
   private openBroadcastChannel(code: string) {
-    if (typeof window === 'undefined' || !window.BroadcastChannel) return;
+    const BC = typeof BroadcastChannel !== 'undefined'
+      ? BroadcastChannel
+      : (typeof window !== 'undefined' ? window.BroadcastChannel : undefined);
+    if (!BC) return;
     try {
-      this.channel = new BroadcastChannel(`nexus_bomb_party_v1_${code}`);
+      this.channel = new BC(`nexus_bomb_party_v1_${code}`);
       this.channel.onmessage = (ev) => {
         this.handleTransportMessage(ev.data, '__broadcast__');
       };
@@ -862,25 +884,38 @@ export class BombPartyP2PClient {
     const PeerClass = await loadPeerJS();
     if (!PeerClass || this.destroyed || this.roomCode !== code) return;
 
-    try {
-      const hostPeerId = `nxbomb-${code.toLowerCase()}-host`;
-      const peer = new PeerClass(hostPeerId, PEER_CONFIG);
-      this.peer = peer;
+    const hostPeerId = `nxbomb-${code.toLowerCase()}-host`;
+    const openHostPeer = (attempt = 0) => {
+      if (this.destroyed || this.roomCode !== code) return;
+      try {
+        const peer = new PeerClass(hostPeerId, PEER_CONFIG);
+        this.peer = peer;
 
-      peer.on('connection', (conn: any) => {
-        this.setupPeerConn(conn);
-      });
+        peer.on('connection', (conn: any) => {
+          this.setupPeerConn(conn);
+        });
 
-      peer.on('error', (err: any) => {
-        console.warn('[BombPartyP2P] Host peer notice:', err?.type);
-      });
-    } catch (err) {
-      console.warn('[BombPartyP2P] Failed to open host peer:', err);
-    }
+        peer.on('error', (err: any) => {
+          if (err?.type === 'unavailable-id' && attempt < 2) {
+            try { peer.destroy(); } catch (_) {}
+            setTimeout(() => openHostPeer(attempt + 1), 1200);
+          } else {
+            console.warn('[BombPartyP2P] Host peer notice:', err?.type);
+          }
+        });
+      } catch (err) {
+        console.warn('[BombPartyP2P] Failed to open host peer:', err);
+      }
+    };
+    openHostPeer();
   }
 
   async joinRoom(playerName: string, roomCode: string) {
     const code = roomCode.trim().toUpperCase();
+    if (!code) {
+      this.emit('error', { message: 'Please enter a valid room code.' });
+      return;
+    }
     const cleanName = playerName.trim().slice(0, 20) || 'Bomber';
 
     // Reconnecting/re-asserting inside existing room where we are already host or connected guest
@@ -902,20 +937,46 @@ export class BombPartyP2PClient {
     this.roomCode = code;
     this.playerName = cleanName;
 
+    let joined = false;
+    const clearJoinGuards = () => {
+      joined = true;
+      if (this.joinTimeout) {
+        clearTimeout(this.joinTimeout);
+        this.joinTimeout = null;
+      }
+    };
+    const unsubJoined = this.on('room_joined', () => {
+      clearJoinGuards();
+      unsubJoined();
+    });
+
     this.openBroadcastChannel(code);
 
     // Immediately send join attempt over BroadcastChannel (for same-browser cross-tab)
     this.sendAction('join_room', { playerName: cleanName, roomCode: code });
+    if (joined) return;
+
+    // Guard against silent WebRTC/signaling hangs so the UI always gets feedback
+    this.joinTimeout = setTimeout(() => {
+      if (!joined && !this.destroyed && this.roomCode === code) {
+        unsubJoined();
+        this.emit('error', {
+          message: `Could not reach room ${code}. Make sure the host's browser tab is open in the lobby.`,
+        });
+      }
+    }, 10000);
 
     const PeerClass = await loadPeerJS();
-    if (!PeerClass || this.destroyed || this.roomCode !== code) return;
+    if (joined || this.destroyed || this.roomCode !== code) return;
+    if (!PeerClass) {
+      clearJoinGuards();
+      this.emit('error', {
+        message: 'Could not initialize P2P connection (PeerJS failed to load). Check your internet connection.',
+      });
+      return;
+    }
 
     const hostPeerId = `nxbomb-${code.toLowerCase()}-host`;
-    let joined = false;
-    const unsub = this.on('room_joined', () => {
-      joined = true;
-      unsub();
-    });
 
     try {
       const guestId = `nxbomb-${code.toLowerCase()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -924,10 +985,15 @@ export class BombPartyP2PClient {
 
       let retries = 0;
       const attemptConnect = () => {
-        if (this.destroyed || this.roomCode !== code || this.peer !== peer) return;
+        if (joined || this.destroyed || this.roomCode !== code || this.peer !== peer) return;
         const conn = peer.connect(hostPeerId, { reliable: true });
         this.setupPeerConn(conn, () => {
           this.sendAction('join_room', { playerName: cleanName, roomCode: code });
+          setTimeout(() => {
+            if (!joined && !this.destroyed && this.roomCode === code) {
+              this.sendAction('join_room', { playerName: cleanName, roomCode: code });
+            }
+          }, 500);
         });
       };
 
@@ -937,15 +1003,21 @@ export class BombPartyP2PClient {
 
       peer.on('error', (err: any) => {
         if (err?.type === 'peer-unavailable' && !joined) {
-          if (retries < 2) {
+          if (retries < 4) {
             retries++;
-            setTimeout(attemptConnect, 900);
+            setTimeout(attemptConnect, 1200);
           } else {
+            clearJoinGuards();
             this.emit('error', { message: `Room ${code} not found or host is offline.` });
           }
+        } else if (!joined && err?.type && err.type !== 'peer-unavailable') {
+          clearJoinGuards();
+          this.emit('error', { message: `Connection failed (${err.type}). Please try again.` });
         }
       });
     } catch (err) {
+      clearJoinGuards();
+      this.emit('error', { message: 'Failed to connect to room.' });
       console.warn('[BombPartyP2P] Join peer error:', err);
     }
   }

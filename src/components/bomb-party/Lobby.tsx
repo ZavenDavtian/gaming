@@ -64,7 +64,10 @@ const Lobby: React.FC<LobbyProps> = ({
 
   const buildInviteUrl = (baseOrigin?: string) => {
     const origin = baseOrigin || (typeof window !== 'undefined' ? window.location.origin : '');
-    const url = new URL('/bomb-party', origin);
+    const pathname = typeof window !== 'undefined' && window.location.pathname
+      ? window.location.pathname
+      : '/bomb-party';
+    const url = new URL(pathname, origin);
     url.searchParams.set('room', roomState.roomCode);
     if (transportMode === 'server') {
       const serverUrl = getServerUrl();

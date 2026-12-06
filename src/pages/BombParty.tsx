@@ -20,14 +20,24 @@ interface JoinModalProps {
   mode: 'create' | 'join' | 'public' | null;
   initialCode?: string;
   invited?: boolean;
+  isSubmitting?: boolean;
   onClose: () => void;
   onSubmit: (name: string, code?: string) => void;
   error: string | null;
 }
 
-const JoinModal: React.FC<JoinModalProps> = ({ mode, initialCode = '', invited = false, onClose, onSubmit, error }) => {
+const JoinModal: React.FC<JoinModalProps> = ({
+  mode,
+  initialCode = '',
+  invited = false,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+  error,
+}) => {
   const [name, setName] = useState(() => localStorage.getItem('bombPartyName') || '');
   const [code, setCode] = useState(initialCode);
+  const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialCode) {
@@ -37,7 +47,16 @@ const JoinModal: React.FC<JoinModalProps> = ({ mode, initialCode = '', invited =
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (isSubmitting) return;
+    if (!name.trim()) {
+      setLocalError('Please enter your name first.');
+      return;
+    }
+    if (mode === 'join' && !code.trim()) {
+      setLocalError('Please enter the 6-character room code.');
+      return;
+    }
+    setLocalError(null);
     localStorage.setItem('bombPartyName', name.trim());
     onSubmit(name.trim(), code.trim().toUpperCase() || undefined);
   };
@@ -49,10 +68,13 @@ const JoinModal: React.FC<JoinModalProps> = ({ mode, initialCode = '', invited =
     : mode === 'join'
     ? (invited ? '💌 Room Invite' : '🔗 Join Room')
     : '🌐 Play Online';
-  const btnLabel = mode === 'create' ? 'Create' : mode === 'join' ? 'Join Room' : 'Find Match';
+  const btnLabel = isSubmitting
+    ? (mode === 'create' ? 'Creating...' : mode === 'join' ? 'Joining...' : 'Searching...')
+    : (mode === 'create' ? 'Create' : mode === 'join' ? 'Join Room' : 'Find Match');
+  const displayError = error || localError;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget && !isSubmitting) onClose(); }}>
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -65,7 +87,7 @@ const JoinModal: React.FC<JoinModalProps> = ({ mode, initialCode = '', invited =
           </p>
         )}
         {!invited && <div className="mb-4" />}
-        {error && <div className="mb-4 px-4 py-3 bg-red-900/40 border border-red-700 rounded-xl text-red-300 text-sm">{error}</div>}
+        {displayError && <div className="mb-4 px-4 py-3 bg-red-900/40 border border-red-700 rounded-xl text-red-300 text-sm">{displayError}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-slate-400 text-sm mb-1.5">Your Name</label>
@@ -96,9 +118,10 @@ const JoinModal: React.FC<JoinModalProps> = ({ mode, initialCode = '', invited =
             <button type="button" onClick={onClose} className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold transition-colors">Cancel</button>
             <motion.button
               type="submit"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              className="flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 text-white font-bold"
+              disabled={isSubmitting}
+              whileHover={isSubmitting ? undefined : { scale: 1.03 }}
+              whileTap={isSubmitting ? undefined : { scale: 0.97 }}
+              className={`flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 text-white font-bold ${isSubmitting ? 'opacity-70 cursor-wait' : ''}`}
             >
               {btnLabel}
             </motion.button>
@@ -114,6 +137,7 @@ const BombParty: React.FC = () => {
   const invitedRoomCode = (searchParams.get('room') || '').trim().toUpperCase();
   const [screen, setScreen] = useState<AppScreen>('menu');
   const [joinMode, setJoinMode] = useState<'create' | 'join' | 'public' | null>(() => (invitedRoomCode ? 'join' : null));
+  const [isJoining, setIsJoining] = useState(false);
   const [inviteHandled, setInviteHandled] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -146,6 +170,7 @@ const BombParty: React.FC = () => {
     playAgain,
     leaveRoom,
     reconnect,
+    clearError,
   } = useGameSocket();
 
   // Track game phase in ref for keyboard handler
@@ -160,6 +185,8 @@ const BombParty: React.FC = () => {
     } else if (gameState && winnerId == null) {
       if (screen !== 'game') setScreen('game');
     } else if (roomState && !gameState) {
+      setIsJoining(false);
+      setJoinMode(null);
       if (screen !== 'lobby') setScreen('lobby');
       if (roomState.roomCode && searchParams.get('room') !== roomState.roomCode) {
         const next = new URLSearchParams(searchParams);
@@ -170,6 +197,13 @@ const BombParty: React.FC = () => {
       if (screen !== 'menu') setScreen('menu');
     }
   }, [roomState, gameState, winnerId, screen, searchParams, setSearchParams]);
+
+  // Stop joining spinner if an error comes back
+  useEffect(() => {
+    if (error) {
+      setIsJoining(false);
+    }
+  }, [error]);
 
   // Auto-open join modal when landing with an invite URL (?room=XXXXXX)
   useEffect(() => {
@@ -253,10 +287,10 @@ const BombParty: React.FC = () => {
   }, [screen, roomState, myId, gameState, sendMove, placeBomb, detonateBombs]);
 
   const handleJoinSubmit = (name: string, code?: string) => {
+    setIsJoining(true);
     if (joinMode === 'create') createRoom(name, true);
     else if (joinMode === 'join' && code) joinRoom(name, code);
     else if (joinMode === 'public') joinPublic(name);
-    setJoinMode(null);
   };
 
   const handleStartGame = () => {
@@ -298,9 +332,9 @@ const BombParty: React.FC = () => {
             <MainMenu
               connectionStatus={connectionStatus}
               transportMode={transportMode}
-              onPlayOnline={() => setJoinMode('public')}
-              onCreateRoom={() => setJoinMode('create')}
-              onJoinRoom={() => setJoinMode('join')}
+              onPlayOnline={() => { clearError(); setIsJoining(false); setJoinMode('public'); }}
+              onCreateRoom={() => { clearError(); setIsJoining(false); setJoinMode('create'); }}
+              onJoinRoom={() => { clearError(); setIsJoining(false); setJoinMode('join'); }}
               onHowToPlay={() => setShowHowToPlay(true)}
               onSettings={() => setShowSettings(true)}
               onReconnect={reconnect}
@@ -361,7 +395,13 @@ const BombParty: React.FC = () => {
           mode={joinMode}
           initialCode={joinMode === 'join' ? invitedRoomCode : ''}
           invited={Boolean(invitedRoomCode && joinMode === 'join')}
-          onClose={() => setJoinMode(null)}
+          isSubmitting={isJoining}
+          onClose={() => {
+            if (isJoining) leaveRoom();
+            setIsJoining(false);
+            clearError();
+            setJoinMode(null);
+          }}
           onSubmit={handleJoinSubmit}
           error={error}
         />
